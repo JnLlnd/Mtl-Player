@@ -1,0 +1,14 @@
+# personal settings and data, see auth-config-sample.php and index-data-sample.php
+/auth-config.php
+/index-data.php
+/covers/
+/backgrounds/bg_noel.jpg
+
+# backups and audio files
+/index-BK-*.php
+*.mp3
+*.flac
+*.wav
+*.ogg
+*.opus
+*.webm

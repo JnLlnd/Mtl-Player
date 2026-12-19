@@ -1,9 +1,14 @@
 <?php
-header( 'content-type: text/html; charset:utf-8' );
+header( 'content-type: text/html; charset=utf-8' );
 session_start();
 error_reporting( 0 );
 
 /*
+Mtl-Player
+https://github.com/JnLlnd/Mtl-Player
+Modified version of Noctifer Music 0.7.5; see the changelog below for the changes
+Modifications copyright 2026 Jean Lalonde
+
 Noctifer Music 0.7.5
 Copyright 2019, 2022, 2023 Laurens R. Krol
 noctifer.net, lrkrol.com
@@ -27,23 +32,25 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 # |     C O N F I G U R A T I O N     |
 # +-----------------------------------+
 
-# whether or not to ask for a password, and if yes, the array of allowed passwords to access directory/playlist contents
-$usepassword = true;
-$passwords = array('123', 'abc');
+# password settings are kept out of this script, in auth-config.php
+if ( !is_file( __DIR__ . '/auth-config.php' ) ) { exit( 'Missing auth-config.php: copy auth-config-sample.php to auth-config.php and edit it.' ); }
+$auth = require __DIR__ . '/auth-config.php';
+$usepassword = $auth['usepassword'];
+$passwordhashes = $auth['passwordhashes'];
 
 # files with the following extensions will be displayed (case-insensitive)
 # note that it depends on your browser whether or not these will actually play
 $allowedextensions = array( 'mp3', 'flac', 'wav', 'ogg', 'opus', 'webm' );
 
 # the following directories and files will not be displayed (case-sensitive)
-$excluded = array( '.', '..', '.git', '.htaccess', '.htpasswd', 'backgrounds', 'cgi-bin', 'docs', 'getid3', 'logs', 'usage' );
+$excluded = array( '.', '..', '.git', '.htaccess', '.htpasswd', 'backgrounds', 'cgi-bin', 'covers', 'docs', 'getid3', 'logs', 'usage' );
 
-# the width of the player (in desktop mode)
-$width = '40%';
+# the width of the player (in desktop mode), with a minimum leaving enough room beside the cover
+$width = 'max(40%, 640px)';
 
 # different themes given by their background image and element colours
-    # "shore"
-$backgroundimg = './backgrounds/bg_shore.jpg';
+    # "noel"
+$backgroundimg = './backgrounds/bg_noel.jpg';
 $background = '#222';
 $accentfg = '#000';
 $accentbg = '#fc0';
@@ -52,6 +59,17 @@ $menushadow = '#ddd';
 $gradient1 = '#1a1a1a';
 $gradient2 = '#444';
 $filebuttonfg = '#bbb';
+
+    # "shore"
+// $backgroundimg = './backgrounds/bg_shore.jpg';
+// $background = '#222';
+// $accentfg = '#000';
+// $accentbg = '#fc0';
+// $menubg = '#eee';
+// $menushadow = '#ddd';
+// $gradient1 = '#1a1a1a';
+// $gradient2 = '#444';
+// $filebuttonfg = '#bbb';
 
     # "dark"
 // $backgroundimg = './backgrounds/bg_dark.jpg';
@@ -76,11 +94,25 @@ $filebuttonfg = '#bbb';
 // $filebuttonfg = '#bbb';
 
 
+# defaulting to an included image when the selected one is missing
+if ( !is_file( $backgroundimg ) ) { $backgroundimg = './backgrounds/bg_shore.jpg'; }
+
+
 /*
 
 +---------------------------+
 |     C H A N G E L O G     |
 +---------------------------+
+
+2026-12-19 Mtl-Player (changes to Noctifer Music 0.7.5)
+- Directories starting with an underscore are no longer displayed
+- Added title and date of the show above the current song
+- Added navigation buttons to the player
+- Added song list, current song, cover and song navigation for the shows found in index-data.php
+- Added password protection to ?play= and ?which=
+- Next/previous now skips missing files and no longer depends on the size of the cookies
+- Replaced plaintext passwords with hashes, kept in auth-config.php
+- Added support for file names stored in Windows-1252/Latin-1
 
 2023-07-07 0.7.5
 - Removed albumart background colour
@@ -152,17 +184,23 @@ $filebuttonfg = '#bbb';
 
 
 if( isset( $_POST['password'] ) ) {
-    if ( in_array ( htmlspecialchars( $_POST['password'] ), array_map( 'htmlspecialchars', $passwords ), true ) ) {
+    if ( isValidPassword( $_POST['password'] ) ) {
         $_SESSION['authenticated'] = 'yes';
         header( "Location: {$_SERVER['HTTP_REFERER']}" );
     } else {
         loadPage('', 'Incorrect password', '');
     }
+} elseif( isset( $_GET['ping'] ) ) {
+    ### keeping the session alive while a long file is playing (session_start() did the job)
+    header( 'HTTP/1.1 204 No Content' );
+} elseif( isset( $_GET['play'] ) && !isAuthorized() ) {
+    ### the password request is displayed by the directory view; once submitted, it comes back to this address
+    loadPage();
 } elseif( isset( $_GET['play'] ) ) {
     ### playing the indicated song
     $song = sanitizeGet( $_GET['play'] );
     
-    if ( is_file( $song ) ) {
+    if ( is_file( getDiskPath( $song ) ) ) {
         # obtaining song info
         $songinfo = getsonginfo( $song );
 
@@ -212,20 +250,15 @@ if( isset( $_POST['password'] ) ) {
     ### responding to AJAX request for next/previous song in songlist
     $which = sanitizeGet( $_GET['which'] );
 
-    if ( isset( $_COOKIE['nm_songs_active'] ) && isset( $_COOKIE['nm_songs_active_idx'] ) ) {
-        $songlist = json_decode( $_COOKIE['nm_songs_active'], true );
-        $currentindex = $_COOKIE['nm_songs_active_idx'];
-
-        if ( $which === 'next' && isset( $songlist[$currentindex + 1] ) ) {
-            echo rawurlencode( $songlist[$currentindex + 1] );
-        } elseif ( $which === 'previous' && isset( $songlist[$currentindex - 1] ) ) {
-            echo rawurlencode( $songlist[$currentindex - 1] );
-        }
+    if ( !isAuthorized() ) {
+        header( 'HTTP/1.1 403 Forbidden' );
+    } else {
+        echo rawurlencode( getNeighbour( $which === 'previous' ? -1 : 1 ) );
     }
 } elseif( isset( $_GET['dir'] ) )  {
     ### responding to AJAX request for directory contents
 
-    if ( $usepassword && !isset ( $_SESSION['authenticated'] ) ) {
+    if ( !isAuthorized() ) {
         # show "Password required [             ]"
         echo <<<PASSWORDREQUEST
 <div id="header"><div id="passwordrequest">
@@ -240,7 +273,10 @@ PASSWORDREQUEST;
     
         $basedir = sanitizeGet( $_GET['dir'] );
 
-        if ( is_dir( $basedir ) && !in_array( '..', explode( '/', $basedir ) ) ) {
+        # defaulting to root directory if the requested one is not available, e.g. renamed since it was saved in the cookie
+        if ( !is_dir( getDiskPath( $basedir ) ) || in_array( '..', explode( '/', $basedir ) ) ) { $basedir = '.'; }
+
+        if ( is_dir( $basedir ) ) {
             # setting currentbrowsedir cookie
             setcookie( 'nm_currentbrowsedir', rawurlencode( $basedir ), strtotime( '+1 day' ) );
 
@@ -286,7 +322,7 @@ PASSWORDREQUEST;
                     echo '<div id="filelist" class="list">';
                     foreach ( $dircontents['files'] as $file ) {
                         $link = rawurlencode( $basedir . '/' . $file );
-                        $song = pathinfo( $file, PATHINFO_FILENAME );
+                        $song = getSongName( $file );
                         $jslink = str_replace( "'", "\'", $link );
                         $nowplaying = ( isset( $_COOKIE['nm_nowplaying'] ) && $_COOKIE['nm_nowplaying'] == $link ) ? ' nowplaying' : '';
                         echo "<div class=\"file{$nowplaying}\"><a href=\"?play={$link}\" onclick=\"setPlayMode('browse', '{$jslink}');\">&#x25ba; {$song}</a><div class=\"filebutton\" onclick=\"addToPlaylist('{$jslink}');\" title=\"Add to playlist\">+</div></div>";
@@ -299,7 +335,7 @@ PASSWORDREQUEST;
 } elseif( isset( $_GET['playlist'] ) )  {
     ### responding to AJAX request for playlist contents
 
-    if ( $usepassword && !isset ( $_SESSION['authenticated'] ) ) {
+    if ( !isAuthorized() ) {
         # show "Password required [             ]"
         echo <<<PASSWORDREQUEST
 <div id="header"><div id="passwordrequest">
@@ -327,7 +363,7 @@ PASSWORDREQUEST;
         } else {
             echo '<div id="filelist" class="list">';
             foreach ( $playlist as $link ) {
-                $song = pathinfo( $link, PATHINFO_FILENAME );
+                $song = getSongName( $link );
                 $dir = dirname( $link );
                 
                 $playlistdir = ( $dir == '.' ? '' : "<span class=\"playlistdirectory\">{$dir}</span><br />" );
@@ -389,18 +425,20 @@ function getDirContents( $dir ) {
     $filelist = array();
     
     # browsing given directory
-    if ( $dh = opendir( $dir ) ) {
-        while ( $itemname = readdir( $dh ) ) {
+    $diskdir = getDiskPath( $dir );
+    if ( $dh = opendir( $diskdir ) ) {
+        while ( $diskname = readdir( $dh ) ) {
+            $itemname = toUtf8( $diskname );
             # ignoring certain files
             if ( !in_array( $itemname, $excluded ) ) {
-                if ( is_file( $dir . '/' . $itemname ) ) {
+                if ( is_file( $diskdir . '/' . $diskname ) ) {
                     # found a file: adding allowed files to file array
-                    $info = pathinfo( $itemname );
-                    if ( isset( $info['extension'] ) && in_array( strtolower( $info['extension'] ), $allowedextensions ) ) {
-                        $filelist[] = $info['filename'] . '.' . $info['extension'];
+                    $extension = strrchr( $itemname, '.' );
+                    if ( $extension !== false && in_array( strtolower( substr( $extension, 1 ) ), $allowedextensions ) ) {
+                        $filelist[] = $itemname;
                     }
-                } elseif ( is_dir( $dir . '/' . $itemname ) ) {
-                    # found a directory: adding to directory array
+                } elseif ( $itemname[0] !== '_' && is_dir( $diskdir . '/' . $diskname ) ) {
+                    # found a directory: adding to directory array, unless hidden by a leading underscore
                     $dirlist[] = $itemname;
                 }
             }
@@ -422,14 +460,14 @@ function getSongInfo( $song ) {
         # getting song info
         require_once( './getid3/getid3.php' );
         $getID3 = new getID3;
-        $fileinfo = $getID3->analyze( $song );
+        $fileinfo = $getID3->analyze( getDiskPath( $song ) );
         getid3_lib::CopyTagsToComments( $fileinfo );
         
         # extracting song title, or defaulting to file name
         if ( isset( $fileinfo['comments_html']['title'][0] ) && !empty( trim( $fileinfo['comments_html']['title'][0] ) ) ) {
             $title = trim( $fileinfo['comments_html']['title'][0] );
         } else {
-            $title = pathinfo($song, PATHINFO_FILENAME);
+            $title = getSongName( $song );
         }
 
         # extracting song artist, or defaulting to directory name
@@ -472,7 +510,7 @@ function getSongInfo( $song ) {
     } else {
         # defaulting to song filename and directory when getID3 is not available
         return array(
-            "title" => basename( $song ),
+            "title" => getSongName( $song ),
             "artist" => dirname( $song ),
             "album" => '',
             "year" => '',
@@ -484,7 +522,108 @@ function getSongInfo( $song ) {
 
 function sanitizeGet( $str ) {
     $str = stripslashes( $str );
-	return $str;
+	return toUtf8( $str );
+}
+
+
+function isAuthorized() {
+    ### whether no password is needed or it has already been entered
+    global $usepassword;
+    return !$usepassword || isset( $_SESSION['authenticated'] );
+}
+
+
+function getNeighbour( $step ) {
+    ### finding the next (1) or previous (-1) available file in the active song list, or '' if there is none
+    $song = isset( $_COOKIE['nm_nowplaying'] ) ? rawurldecode( $_COOKIE['nm_nowplaying'] ) : '';
+    if ( $song === '' || in_array( '..', explode( '/', $song ) ) ) { return ''; }
+
+    $songlist = isset( $_COOKIE['nm_songs_active'] ) ? json_decode( $_COOKIE['nm_songs_active'], true ) : null;
+    $index = is_array( $songlist ) ? array_search( $song, $songlist ) : false;
+    if ( $index === false ) {
+        # browsers ignore cookies over 4 KB, i.e. the list of a large directory: reading the directory instead
+        $songlist = array();
+        $dircontents = getDirContents( dirname( $song ) );
+        foreach ( $dircontents['files'] as $file ) { $songlist[] = dirname( $song ) . '/' . $file; }
+        $index = array_search( $song, $songlist );
+        if ( $index === false ) { return ''; }
+    }
+
+    # skipping files that are no longer on the server
+    for ( $i = $index + $step; isset( $songlist[$i] ); $i += $step ) {
+        if ( is_file( getDiskPath( $songlist[$i] ) ) ) { return $songlist[$i]; }
+    }
+    return '';
+}
+
+
+function getShow( $song ) {
+    ### finding the song list of a show from the number in its file name, e.g. "20151220-mtl-30-...", or null if not available
+    if ( !is_file( __DIR__ . '/index-data.php' ) ) { return null; }
+    if ( !preg_match( '/-mtll?-0*(\d+)(?![0-9a-z])/i', getSongName( $song ), $match ) ) { return null; }
+
+    $shows = require __DIR__ . '/index-data.php';
+    $number = (int) $match[1];
+    return isset( $shows[$number] ) ? array( 'number' => $number ) + $shows[$number] : null;
+}
+
+
+function formatDate( $date ) {
+    ### converting a yyyy-mm-dd date to French, as HTML
+    $months = array( 'janvier', 'f&eacute;vrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'ao&ucirc;t', 'septembre', 'octobre', 'novembre', 'd&eacute;cembre' );
+    list( $year, $month, $day ) = array_map( 'intval', explode( '-', $date ) );
+    return ( $day === 1 ? '1<sup>er</sup>' : $day ) . ' ' . $months[$month - 1] . ' ' . $year;
+}
+
+
+function isValidPassword( $password ) {
+    ### checking the password against each of the configured hashes
+    global $passwordhashes;
+
+    foreach ( $passwordhashes as $hash ) {
+        if ( password_verify( $password, $hash ) ) { return true; }
+    }
+    return false;
+}
+
+
+# File and directory names may be stored on the server in a legacy encoding (Windows-1252/Latin-1).
+# The script uses UTF-8 names everywhere (page, links, cookies); getDiskPath() gives the actual path
+# and must be used each time the file system is accessed.
+
+function toUtf8( $str ) {
+    ### converting a Windows-1252 string to UTF-8, leaving valid UTF-8 untouched
+    if ( preg_match( '//u', $str ) ) { return $str; }
+    if ( function_exists( 'mb_convert_encoding' ) ) { return mb_convert_encoding( $str, 'UTF-8', 'Windows-1252' ); }
+    return utf8_encode( $str );
+}
+
+
+function getDiskPath( $path ) {
+    ### finding the actual path on disk of a UTF-8 path, or returning it unchanged if not found
+    if ( file_exists( $path ) ) { return $path; }
+
+    $diskpath = '';
+    foreach ( explode( '/', $path ) as $part ) {
+        if ( !file_exists( $diskpath . $part ) ) {
+            # looking for the item whose name, once converted to UTF-8, is the one requested
+            $items = scandir( $diskpath === '' ? '.' : $diskpath );
+            $index = $items ? array_search( $part, array_map( 'toUtf8', $items ), true ) : false;
+            if ( $index === false ) { return $path; }
+            $part = $items[$index];
+        }
+        $diskpath .= $part . '/';
+    }
+    return rtrim( $diskpath, '/' );
+}
+
+
+function getSongName( $path ) {
+    ### file name without directory and extension
+    # not using pathinfo() or basename(): depending on the locale, they can drop leading accented letters
+    $name = ltrim( strrchr( '/' . $path, '/' ), '/' );
+    $dot = strrpos( $name, '.' );
+    return $dot === false ? $name : substr( $name, 0, $dot );
 }
 
 
@@ -511,13 +650,22 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
         $onloadgoto = "goToDir('{$dir}');";
     }
 
+    # song list of the show, if available
+    $show = empty( $songinfo ) ? null : getShow( $song );
+    if ( $show !== null && is_file( __DIR__ . "/covers/{$show['number']}.jpg" ) ) {
+        # cover of the show; the modification time makes browsers reload it when it changes
+        $show['cover'] = "covers/{$show['number']}.jpg?" . filemtime( __DIR__ . "/covers/{$show['number']}.jpg" );
+        $songinfo['art'] = $show['cover'];
+    }
+    $showjson = json_encode( $show, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT );
+
     # setting player layout depending on available information
     if ( empty( $songinfo ) ) {
         # no information means no file is playing
         $songtitle = 'No file playing';
         $songinfoalign = 'center';
         $songsrc = '';
-        $pagetitle = "Music";
+        $pagetitle = "Musique";
 
         # hiding info elements
         $artist = '';
@@ -533,7 +681,7 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
         $artdisplay = 'none';
     } else {
         # displaying info elements where available
-        $songsrc = " src=\"" . implode('/', array_map('rawurlencode', explode('/', $song))) . "\""; # encoding individual path elements while keeping separators
+        $songsrc = " src=\"" . implode('/', array_map('rawurlencode', explode('/', getDiskPath( $song )))) . "\""; # encoding individual path elements while keeping separators
         $songtitle = $songinfo['title'];
         $pagetitle = $songtitle;
         if ( !empty( $songinfo['artist'] ) ) {
@@ -567,6 +715,15 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             $songinfoalign = 'center';
         }
     }
+
+    # title and date of the show, displayed above the current song
+    $showtitle = $show === null ? '' : htmlspecialchars( $show['title'] );
+    $showdate = $show === null ? '' : formatDate( $show['date'] );
+    $showdisplay = $show === null ? 'none' : 'block';
+
+    # navigation buttons: for shows only when the songs are not known, none when no file is playing
+    $navdisplay = empty( $songinfo ) ? 'none' : 'flex';
+    $songnavdisplay = $show === null ? 'none' : 'block';
 
     # writing page
     echo <<<HTML
@@ -751,7 +908,10 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             // requesting next/previous song and loading it
             xmlhttp = new XMLHttpRequest();
             xmlhttp.onreadystatechange = function() {
-                if (xmlhttp.readyState == 4 && xmlhttp.status == 200){
+                if (xmlhttp.readyState == 4 && xmlhttp.status == 403){
+                    // session expired: the page will ask for the password
+                    window.location.reload();
+                } else if (xmlhttp.readyState == 4 && xmlhttp.status == 200){
                     if (xmlhttp.responseText) {
                         window.location.href = '?play=' + xmlhttp.responseText;
                     } else if (which == 'next' && getCookie('nm_shuffle') == 'on') {
@@ -764,6 +924,134 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             }
             xmlhttp.open('GET', '?which=' + which, true);
             xmlhttp.send();
+        };
+
+        // song list of the show being played, or null if the show is not in the index
+        var show = {$showjson};
+        var currentState = null;
+        var lastPing = Date.now();
+
+        function formatTime(seconds) {
+            return Math.floor(seconds / 60) + ':' + ('0' + seconds % 60).slice(-2);
+        };
+
+        function getSongIndex(time) {
+            // last song started at this time, -1 if none (the tolerance is for seeks landing slightly early)
+            var idx = -1;
+            while (idx + 1 < show.songs.length && show.songs[idx + 1].start <= time + 0.3) { idx++; }
+            return idx;
+        };
+
+        function isHosting(idx, time) {
+            // whether the host is speaking: the current song is over and the next one is not about to start
+            if (idx < 0) { return true; }
+            var song = show.songs[idx];
+            if (!song.length) { return false; }
+            var end = song.start + song.length;
+            var next = idx + 1 < show.songs.length ? show.songs[idx + 1].start : Infinity;
+            return time > end && next - end > 15;
+        };
+
+        function playFrom(seconds) {
+            var audio = document.getElementById('audio');
+            audio.currentTime = seconds;
+            audio.play();
+            updateCurrentSong();
+        };
+
+        function stepSong(step) {
+            // going to the next (1) or previous (-1) song, then to the next or previous show
+            var time = document.getElementById('audio').currentTime;
+            var idx = show ? getSongIndex(time) : -1;
+            if (show && step > 0 && idx + 1 < show.songs.length) {
+                playFrom(show.songs[idx + 1].start);
+            } else if (show && step < 0 && idx >= 0 && time - show.songs[idx].start > 3) {
+                // well into the song: going back to its beginning first
+                playFrom(show.songs[idx].start);
+            } else if (show && step < 0 && idx > 0) {
+                playFrom(show.songs[idx - 1].start);
+            } else {
+                advance(step > 0 ? 'next' : 'previous');
+            }
+        };
+
+        function updateCurrentSong() {
+            var time = document.getElementById('audio').currentTime;
+            var idx = getSongIndex(time);
+            var hosting = isHosting(idx, time);
+            var state = idx + (hosting ? 'h' : '');
+            if (state === currentState) { return; }
+            currentState = state;
+
+            var showname = show.number + ' - ' + show.title;
+            var info = hosting ? { title: 'Animation', artist: '', album: '', year: '' } : show.songs[idx];
+            document.querySelector('#songTitle b').textContent = info.title;
+            document.getElementById('artist').textContent = info.artist;
+            document.getElementById('albumname').textContent = info.album;
+            document.getElementById('year').textContent = info.year;
+            document.getElementById('artist').style.display = 'block';
+            document.getElementById('album').style.display = 'block';
+            document.getElementById('year').style.display = info.year ? 'inline-block' : 'none';
+            document.title = (info.artist || showname) + ' - ' + info.title;
+
+            var rows = document.querySelectorAll('#showsongs .showsong');
+            for (var i = 0; i < rows.length; i++) {
+                rows[i].classList.toggle('current', i == idx && !hosting);
+            }
+
+            // information shown on the lock screen of phones
+            if ('mediaSession' in navigator && window.MediaMetadata) {
+                navigator.mediaSession.metadata = new MediaMetadata({
+                    title: info.title,
+                    artist: info.artist || showname,
+                    album: info.album || showname,
+                    artwork: show.cover ? [{ src: new URL(show.cover, document.baseURI).href, type: 'image/jpeg' }] : []
+                });
+            }
+        };
+
+        function initShow() {
+            // building the song list
+            var container = document.getElementById('showsongs');
+            container.querySelector('summary').textContent = show.number + ' - ' + show.title + ' (' + show.songs.length + ')';
+            show.songs.forEach(function(song) {
+                var row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'showsong';
+                [['time', formatTime(song.start)], ['name', song.title], ['by', song.artist]].forEach(function(part) {
+                    var span = document.createElement('span');
+                    span.className = part[0];
+                    span.textContent = part[1];
+                    row.appendChild(span);
+                });
+                row.addEventListener('click', function() {
+                    playFrom(song.start);
+                    // giving the keyboard back to the page
+                    row.blur();
+                });
+                container.appendChild(row);
+            });
+            container.style.display = 'block';
+
+            var audio = document.getElementById('audio');
+            audio.addEventListener('timeupdate', updateCurrentSong);
+            audio.addEventListener('seeked', updateCurrentSong);
+            updateCurrentSong();
+
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.setActionHandler('previoustrack', function() { stepSong(-1); });
+                navigator.mediaSession.setActionHandler('nexttrack', function() { stepSong(1); });
+            }
+        };
+
+        function keepSessionAlive() {
+            // shows can last longer than the server session, which would then ask for the password again
+            if (Date.now() - lastPing > 300000) {
+                lastPing = Date.now();
+                var request = new XMLHttpRequest();
+                request.open('GET', '?ping=1', true);
+                request.send();
+            }
         };
 
         function toggleShuffle() {
@@ -866,6 +1154,10 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             audio.addEventListener('ended', function() {
                 advance('next');
             });
+
+            audio.addEventListener('timeupdate', keepSessionAlive);
+
+            if (show) { initShow(); }
             
             
             audio.addEventListener('volumechange', function() {
@@ -881,6 +1173,9 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
         }, false);
         
         document.onkeydown = function(e){
+            // not while typing the password
+            if (e.target.tagName == 'INPUT') { return; }
+
             switch (e.keyCode) {
                 case 90: // z
                     advance('previous');
@@ -905,10 +1200,12 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
                     advance('next');
                     break;
                 case 37: // left
-                    advance('previous');
+                    e.preventDefault();
+                    stepSong(-1);
                     break;
                 case 39: // right
-                    advance('next');
+                    e.preventDefault();
+                    stepSong(1);
                     break;
             }
         };
@@ -943,14 +1240,15 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             }, false)
         };
         window.addEventListener('load', function(){
-            var el = document.getElementById('interactioncontainer');
-            swipedetect(el, function(swipedir){
-                if (swipedir == 'left'){
-                    advance('next');
-                } else if (swipedir == 'right'){
-                    advance('previous');
-                }
-            })
+            ['interactioncontainer', 'showsongs', 'songinfo'].forEach(function(id) {
+                swipedetect(document.getElementById(id), function(swipedir){
+                    if (swipedir == 'left'){
+                        stepSong(1);
+                    } else if (swipedir == 'right'){
+                        stepSong(-1);
+                    }
+                });
+            });
 	    // Get and set volume with cookie
             var audio = document.getElementById('audio');
             audio.addEventListener('volumechange', function() {
@@ -999,13 +1297,15 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
 
                     #albumart {
                             display: {$artdisplay};
-                            width: 7.25vw;
-                            height: 7.25vw;
+                            flex-shrink: 0;
+                            width: 250px;
+                            height: 250px;
                             margin-right: 10px;
                             background: url({$art}) center center / contain no-repeat; }
 
                     #song {
                             flex-grow: 1;
+                            min-width: 0;
                             display: flex;
                             flex-direction: column;
                             justify-content: space-between; }
@@ -1016,9 +1316,23 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
                                     color: grey;
                                     text-align: {$songinfoalign};
                                     font-size: 1.2vw;
-                                    height: 1.4vw;
+                                    min-height: 1.4vw;
                                     width: 100%;
                                     overflow: hidden; }
+
+                            #songinfo #showinfo {
+                                    display: {$showdisplay};
+                                    height: auto;
+                                    margin-bottom: 6px;
+                                    padding-bottom: 6px;
+                                    border-bottom: 1px solid #444;
+                                    color: #ccc; }
+
+                                #showinfo span {
+                                        white-space: nowrap; }
+
+                                #showinfo sup {
+                                        line-height: 0; }
 
                             #artist {
                                     display: {$artistdisplay}; }
@@ -1035,6 +1349,43 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
 
                                 #year:after {
                                         content: ")"; }
+
+                        #navigation {
+                                display: {$navdisplay};
+                                justify-content: center;
+                                gap: 8px;
+                                margin-top: 10px; }
+
+                            #navigation button {
+                                    width: 48px;
+                                    height: 36px;
+                                    padding: 0;
+                                    border: 1px solid #444;
+                                    border-radius: 4px;
+                                    color: #ccc;
+                                    background-color: #222;
+                                    cursor: pointer; }
+
+                                #navigation button:hover, #navigation button:focus-visible {
+                                        color: {$accentfg};
+                                        background-color: {$accentbg}; }
+
+                                #navigation .songnav {
+                                        display: {$songnavdisplay}; }
+
+                                #navigation svg {
+                                        display: block;
+                                        width: 22px;
+                                        height: 22px;
+                                        margin: 0 auto;
+                                        fill: currentColor;
+                                        stroke: currentColor;
+                                        stroke-width: 2.5;
+                                        stroke-linejoin: round;
+                                        stroke-linecap: round; }
+
+                                    #navigation .chevron {
+                                            fill: none; }
 
                         #player audio {
                                 width: 100%;
@@ -1055,6 +1406,51 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
                 margin: 20px auto 10px auto;
                 background-color: #a00;
                 padding: 10px; }
+
+        #showsongs {
+                display: none;
+                box-sizing: border-box;
+                width: {$width};
+                margin: 0 auto;
+                color: #333;
+                background-color: {$menubg}; }
+
+            #showsongs summary {
+                    padding: 10px;
+                    font-weight: bold;
+                    cursor: pointer; }
+
+            #showsongs .showsong {
+                    display: flex;
+                    width: 100%;
+                    box-sizing: border-box;
+                    padding: 8px 10px;
+                    border: 0;
+                    border-top: 1px solid {$menushadow};
+                    font: inherit;
+                    text-align: left;
+                    color: inherit;
+                    background-color: transparent;
+                    cursor: pointer; }
+
+                #showsongs .showsong:hover {
+                        background-color: {$menushadow}; }
+
+                #showsongs .current, #showsongs .current:hover {
+                        color: {$accentfg};
+                        background-color: {$accentbg};
+                        font-weight: bold; }
+
+                #showsongs .time {
+                        flex: 0 0 3.5em;
+                        font-variant-numeric: tabular-nums; }
+
+                #showsongs .name {
+                        flex: 3 1 0;
+                        padding-right: 10px; }
+
+                #showsongs .by {
+                        flex: 2 1 0; }
 
         #interactioncontainer {
                 box-sizing: border-box;
@@ -1204,20 +1600,20 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
                         font-size: x-small; }
 
         @media screen and (max-width: 900px) and (orientation:portrait) {
-                #player, #error, #header, .list div { width: 95%; }
+                #player, #error, #showsongs, #header, .list div { width: 95%; }
                 #albumart { width: 24vw; height: 24vw; }
                 #songinfo div { height: 5vw; font-size: 4vw; }
                 #player audio { height: 5vw; }
-                #playlisttitle, #breadcrumbs, #passwordrequest, .buttons, .list { font-size: small; }
+                #playlisttitle, #breadcrumbs, #passwordrequest, .buttons, .list, #showsongs { font-size: small; }
         }
 
         @media screen and (max-width: 900px) and (orientation:landscape) {
                 #stickycontainer { position: static; }
-                #player, #error, #header, .list div { width: 80%; }
+                #player, #error, #showsongs, #header, .list div { width: 80%; }
                 #albumart { width: 12vw; height: 12vw; }
                 #songinfo div { height: 2.5vw; font-size: 2vw; }
                 #player audio { height: 2.5vw; }
-                #playlisttitle, #breadcrumbs, #passwordrequest, .buttons, .list { font-size: small; }
+                #playlisttitle, #breadcrumbs, #passwordrequest, .buttons, .list, #showsongs { font-size: small; }
         }
     </style>
 </head>
@@ -1230,9 +1626,16 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
             <div id="albumart"></div>
             <div id="song">
                 <div id="songinfo">
+                    <div id="showinfo">{$showtitle} &ndash; <span>{$showdate}</span></div>
                     <div id="songTitle"><b>{$songtitle}</b></div>
                     <div id="artist">{$artist}</div>
-                    <div id="album">{$album}<span id="year">{$year}</span></div>
+                    <div id="album"><span id="albumname">{$album}</span><span id="year">{$year}</span></div>
+                </div>
+                <div id="navigation">
+                    <button type="button" title="&Eacute;mission pr&eacute;c&eacute;dente (Z)" aria-label="&Eacute;mission pr&eacute;c&eacute;dente" onclick="advance('previous'); this.blur();"><svg viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z" /></svg></button>
+                    <button type="button" class="songnav" title="Pi&egrave;ce pr&eacute;c&eacute;dente (&larr;)" aria-label="Pi&egrave;ce pr&eacute;c&eacute;dente" onclick="stepSong(-1); this.blur();"><svg viewBox="0 0 24 24"><path class="chevron" d="M15 5l-7 7 7 7" /></svg></button>
+                    <button type="button" class="songnav" title="Pi&egrave;ce suivante (&rarr;)" aria-label="Pi&egrave;ce suivante" onclick="stepSong(1); this.blur();"><svg viewBox="0 0 24 24"><path class="chevron" d="M9 5l7 7-7 7" /></svg></button>
+                    <button type="button" title="&Eacute;mission suivante (B)" aria-label="&Eacute;mission suivante" onclick="advance('next'); this.blur();"><svg viewBox="0 0 24 24"><path d="M18 5v14M5 5l9 7-9 7z" /></svg></button>
                 </div>
                 <div id="audiocontainer">
                     <audio id="audio" autoplay controls{$songsrc}></audio>
@@ -1244,6 +1647,7 @@ function loadPage( $song = '', $error = '', $songinfo = array() ) {
 </div>
 
 <div id="error">{$error}</div>
+<details id="showsongs" open><summary></summary></details>
 <div id="interactioncontainer"></div>
 
 </body>
