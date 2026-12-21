@@ -4,8 +4,12 @@
 /covers/
 /backgrounds/bg_noel.jpg
 
-# backups and audio files
+# play counter, written by the player
+/usage/
+
+# backups, beta copy and audio files
 /index-BK-*.php
+/index-jl.php
 *.mp3
 *.flac
 *.wav

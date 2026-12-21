@@ -1,0 +1,74 @@
+# Mtl-Player interface texts: French
+#
+# Each file of the lang directory is a language, listed under its file name in the drop-down list at the bottom
+# of the page. Texts missing from this file are taken from English.txt.
+#
+# Format: one "key = value" per line, in UTF-8, as plain text (no HTML). Lines starting with # are comments.
+# Placeholders between braces, such as {file}, are replaced by the player.
+
+# language of the page (HTML lang attribute)
+lang_code = fr
+
+# browser tab title when no file is playing
+page_title = Musique
+no_file_playing = Aucun fichier en lecture
+
+# label of the drop-down list of languages, at the bottom of the page
+language = Langue
+
+# password
+password_required = Mot de passe requis
+submit = Envoyer
+incorrect_password = Mot de passe incorrect
+
+# errors
+file_not_found = Fichier introuvable : {file}
+folder_not_found = Répertoire introuvable : {folder}
+playback_error = Erreur de lecture
+
+# directory and playlist views
+root = Accueil
+directory_empty = Ce répertoire est vide.
+playlist = Liste de lecture
+playlist_empty = Cette liste de lecture est vide.
+add_to_playlist = Ajouter à la liste de lecture
+move_up = Monter
+move_down = Descendre
+remove_from_playlist = Retirer de la liste de lecture
+clear = Vider
+shuffle = Aléatoire
+browse = Parcourir
+
+# navigation buttons (the keyboard shortcut is added by the player)
+previous_show = Émission précédente
+previous_song = Pièce précédente
+next_song = Pièce suivante
+next_show = Émission suivante
+back_15 = Reculer de 15 secondes
+forward_15 = Avancer de 15 secondes
+# name of the Shift key, in the shortcuts of the 15-second buttons
+shift_key = Maj
+
+# box under the player: when checked, the next show starts at the end of the current one
+autonext = Lire l'émission suivante
+
+# current song when the host is speaking between songs
+hosting = Animation
+
+# dates of the shows: {day}, {month} and {year}; date_day1 is the first day of the month
+# (letters after the number, as in "1er", are displayed as superscript)
+months = janvier, février, mars, avril, mai, juin, juillet, août, septembre, octobre, novembre, décembre
+date_format = {day} {month} {year}
+date_day1 = 1er
+
+# statistics page (?stats); {plays} and {shows} are replaced by numbers
+stats_title = Statistiques d'écoute
+stats_summary = {plays} écoutes de {shows} émissions
+stats_number = N°
+stats_show = Émission
+stats_date = Date
+stats_plays = Écoutes
+stats_first = Première écoute
+stats_last = Dernière écoute
+stats_back = Retour au lecteur
+stats_note = Une écoute est comptée après 5 minutes d'écoute, une fois par visite. Cliquez sur le titre d'une colonne pour trier le tableau.

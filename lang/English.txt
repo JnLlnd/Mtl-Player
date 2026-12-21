@@ -1,0 +1,75 @@
+# Mtl-Player interface texts: English
+#
+# Each file of the lang directory is a language, listed under its file name in the drop-down list at the bottom
+# of the page. To add a language, copy this file under the name of the language, e.g. Italiano.txt, and translate it.
+# Texts missing from a file are taken from this file (English.txt).
+#
+# Format: one "key = value" per line, in UTF-8, as plain text (no HTML). Lines starting with # are comments.
+# Placeholders between braces, such as {file}, are replaced by the player.
+
+# language of the page (HTML lang attribute)
+lang_code = en
+
+# browser tab title when no file is playing
+page_title = Music
+no_file_playing = No file playing
+
+# label of the drop-down list of languages, at the bottom of the page
+language = Language
+
+# password
+password_required = Password required
+submit = Submit
+incorrect_password = Incorrect password
+
+# errors
+file_not_found = Could not find file {file}.
+folder_not_found = Could not find directory {folder}.
+playback_error = Playback error
+
+# directory and playlist views
+root = Root
+directory_empty = This directory is empty.
+playlist = Playlist
+playlist_empty = This playlist is empty.
+add_to_playlist = Add to playlist
+move_up = Move up
+move_down = Move down
+remove_from_playlist = Remove from playlist
+clear = Clear
+shuffle = Shuffle
+browse = Browse
+
+# navigation buttons (the keyboard shortcut is added by the player)
+previous_show = Previous show
+previous_song = Previous song
+next_song = Next song
+next_show = Next show
+back_15 = Back 15 seconds
+forward_15 = Forward 15 seconds
+# name of the Shift key, in the shortcuts of the 15-second buttons
+shift_key = Shift
+
+# box under the player: when checked, the next show starts at the end of the current one
+autonext = Play the next show
+
+# current song when the host is speaking between songs
+hosting = Hosting
+
+# dates of the shows: {day}, {month} and {year}; date_day1 is the first day of the month
+# (letters after the number, as in "1st", are displayed as superscript)
+months = January, February, March, April, May, June, July, August, September, October, November, December
+date_format = {month} {day}, {year}
+date_day1 = 1
+
+# statistics page (?stats); {plays} and {shows} are replaced by numbers
+stats_title = Listening statistics
+stats_summary = {plays} plays of {shows} shows
+stats_number = No.
+stats_show = Show
+stats_date = Date
+stats_plays = Plays
+stats_first = First play
+stats_last = Last play
+stats_back = Back to the player
+stats_note = A play is counted after 5 minutes of listening, once per visit. Click a column title to sort the table.
