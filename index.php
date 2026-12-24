@@ -115,6 +115,10 @@ $text = array_map( 'htmlspecialchars', $lang );
 |     C H A N G E L O G     |
 +---------------------------+
 
+2026-12-24
+- The password is remembered for one year on the device, in a cookie that holds a token, not the password;
+  changing the password in auth-config.php cancels the cookies
+
 2026-12-21
 - Interface texts read from the language files of the lang directory, including the dates of the shows
 - Added a drop-down list of languages at the bottom of the page
@@ -209,8 +213,11 @@ $text = array_map( 'htmlspecialchars', $lang );
 
 
 if( isset( $_POST['password'] ) ) {
-    if ( isValidPassword( $_POST['password'] ) ) {
+    $hash = isValidPassword( $_POST['password'] );
+    if ( $hash !== false ) {
         $_SESSION['authenticated'] = 'yes';
+        ### remembering the password for one year on this device
+        setcookie( 'nm_auth', authToken( $hash ), strtotime( '+1 year' ), '', '', !empty( $_SERVER['HTTPS'] ) && $_SERVER['HTTPS'] !== 'off', true );
         header( "Location: {$_SERVER['HTTP_REFERER']}" );
     } else {
         loadPage('', $text['incorrect_password'], '');
@@ -418,10 +425,12 @@ if( isset( $_POST['password'] ) ) {
 function renderPasswordRequest() {
     ### showing "Password required [             ]"
     global $text;
+    ### posting to this script itself, not to the directory: a copy such as index-jl.php must handle its own login
+    $action = htmlspecialchars( basename( $_SERVER['SCRIPT_NAME'] ), ENT_QUOTES );
     echo <<<PASSWORDREQUEST
 <div id="header"><div id="passwordrequest">
     {$text['password_required']}
-    <form action="." method="post">
+    <form action="{$action}" method="post">
         <input type="password" name="password" id="passwordinput" />
         <input type="submit" value="{$text['submit']}" />
     </form>
@@ -578,8 +587,26 @@ function sanitizeGet( $str ) {
 
 function isAuthorized() {
     ### whether no password is needed or it has already been entered
-    global $usepassword;
-    return !$usepassword || isset( $_SESSION['authenticated'] );
+    global $usepassword, $passwordhashes;
+    if ( !$usepassword || isset( $_SESSION['authenticated'] ) ) { return true; }
+
+    ### password remembered on this device by the nm_auth cookie
+    if ( isset( $_COOKIE['nm_auth'] ) && is_string( $_COOKIE['nm_auth'] ) ) {
+        foreach ( $passwordhashes as $hash ) {
+            if ( hash_equals( authToken( $hash ), $_COOKIE['nm_auth'] ) ) {
+                $_SESSION['authenticated'] = 'yes';
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+
+function authToken( $hash ) {
+    ### token kept in the nm_auth cookie: derived from the password hash, so it does not reveal the password
+    ### and stops working when the password is changed in auth-config.php
+    return hash_hmac( 'sha256', 'mtl-player-remember', $hash );
 }
 
 
@@ -839,11 +866,11 @@ function readTextFile( $file ) {
 
 
 function isValidPassword( $password ) {
-    ### checking the password against each of the configured hashes
+    ### checking the password against each of the configured hashes; returns the matching hash or false
     global $passwordhashes;
 
     foreach ( $passwordhashes as $hash ) {
-        if ( password_verify( $password, $hash ) ) { return true; }
+        if ( password_verify( $password, $hash ) ) { return $hash; }
     }
     return false;
 }
