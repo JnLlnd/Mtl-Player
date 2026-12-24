@@ -3,7 +3,8 @@
 # A show is recognised by the number following "-mtl-" in its file name: the show below
 # is displayed when playing, for example, "20260101-mtl-001-Sample show.mp3".
 # Its cover is covers/<number>.jpg (250x250 pixels), here covers/1.jpg (optional).
-# Start times and lengths are in seconds; use null when the length is unknown.
+# Start times and lengths are in seconds; use null when a length or a start time is unknown
+# (a song without a start time is listed, but cannot be clicked).
 return array(
     1 => array(
         'title' => 'Sample show',

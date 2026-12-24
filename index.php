@@ -116,6 +116,7 @@ $text = array_map( 'htmlspecialchars', $lang );
 +---------------------------+
 
 2026-12-24
+- Songs without a start time (null in index-data.php) are listed without a link, and skipped by the navigation
 - The password is remembered for one year on the device, in a cookie that holds a token, not the password;
   changing the password in auth-config.php cancels the cookies
 
@@ -1036,9 +1037,10 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
     $showdate = $show === null ? '' : formatDate( $show['date'] );
     $showdisplay = $show === null ? 'none' : 'block';
 
-    # navigation buttons: for shows only when the songs are not known, none when no file is playing
+    # navigation buttons: for shows only when the start times of the songs are not known, none when no file is playing
     $navdisplay = empty( $songinfo ) ? 'none' : 'flex';
-    $songnavdisplay = $show === null ? 'none' : 'block';
+    $hastimes = $show !== null && count( array_filter( array_column( $show['songs'], 'start' ), 'is_int' ) ) > 0;
+    $songnavdisplay = $hastimes ? 'block' : 'none';
 
     # "Play the next show" box, unchecked unless the visitor checked it
     $autonextchecked = ( isset( $_COOKIE['nm_autonext'] ) && $_COOKIE['nm_autonext'] == 'on' ) ? ' checked' : '';
@@ -1251,6 +1253,8 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
         var listened = 0;               // seconds actually listened to, for the play counter
         var lastTime = null;
         var counted = false;
+        // songs with a known start time: the other ones are only listed
+        var timedSongs = show ? show.songs.filter(function(song) { return song.start !== null; }) : [];
         var items = [];             // entries of the song list: the songs, and the hosting parts between them
         var currentItem = null;     // index in items of the entry being played, -1 before the first one
         var lastPing = Date.now();
@@ -1260,24 +1264,25 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
         };
 
         function getSongIndex(time) {
-            // last song started at this time, -1 if none (the tolerance is for seeks landing slightly early)
+            // index in timedSongs of the last song started at this time, -1 if none (the tolerance is for seeks landing slightly early)
             var idx = -1;
-            while (idx + 1 < show.songs.length && show.songs[idx + 1].start <= time + 0.3) { idx++; }
+            while (idx + 1 < timedSongs.length && timedSongs[idx + 1].start <= time + 0.3) { idx++; }
             return idx;
         };
 
         function getItems(duration) {
             // songs, with a hosting entry wherever the host speaks for more than 15 seconds: before the first song,
             // between two songs, and after the last one once the duration of the file is known;
-            // the end of a song is known only from its length, missing in some shows
+            // the end of a song is known only from its length, missing in some shows, as are some start times
             var hosting = function(start) { return { start: start, title: texts.hosting, artist: '', album: '', year: '', hosting: true }; };
             var list = [];
             if (show.songs.length && show.songs[0].start > 15) { list.push(hosting(0)); }
             show.songs.forEach(function(song, i) {
                 list.push(song);
-                if (!song.length) { return; }
+                if (!song.length || song.start === null) { return; }
                 var end = song.start + song.length;
                 var next = i + 1 < show.songs.length ? show.songs[i + 1].start : duration;
+                if (next === null) { return; }
                 // starting 10 seconds before the end of the song, to hear its end and the host's first words
                 // even when they are said over it
                 if (next - end > 15) { list.push(hosting(Math.max(song.start, end - 10))); }
@@ -1288,7 +1293,9 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
         function getItemIndex(time) {
             // last entry started at this time, -1 if none (the tolerance is for seeks landing slightly early)
             var idx = -1;
-            while (idx + 1 < items.length && items[idx + 1].start <= time + 0.3) { idx++; }
+            items.forEach(function(item, i) {
+                if (item.start !== null && item.start <= time + 0.3) { idx = i; }
+            });
             return idx;
         };
 
@@ -1316,13 +1323,13 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
             // going to the next (1) or previous (-1) song, then to the next or previous show
             var time = document.getElementById('audio').currentTime;
             var idx = show ? getSongIndex(time) : -1;
-            if (show && step > 0 && idx + 1 < show.songs.length) {
-                playFrom(show.songs[idx + 1].start);
-            } else if (show && step < 0 && idx >= 0 && time - show.songs[idx].start > 3) {
+            if (show && step > 0 && idx + 1 < timedSongs.length) {
+                playFrom(timedSongs[idx + 1].start);
+            } else if (show && step < 0 && idx >= 0 && time - timedSongs[idx].start > 3) {
                 // well into the song: going back to its beginning first
-                playFrom(show.songs[idx].start);
+                playFrom(timedSongs[idx].start);
             } else if (show && step < 0 && idx > 0) {
-                playFrom(show.songs[idx - 1].start);
+                playFrom(timedSongs[idx - 1].start);
             } else {
                 advance(step > 0 ? 'next' : 'previous');
             }
@@ -1334,8 +1341,8 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
             currentItem = idx;
 
             var showname = show.number + ' - ' + show.title;
-            // before the first entry, the host is speaking
-            var info = idx >= 0 ? items[idx] : { title: texts.hosting, artist: '', album: '', year: '' };
+            // before the first entry, the host is speaking; without any start time, the current song is unknown
+            var info = idx >= 0 ? items[idx] : { title: timedSongs.length ? texts.hosting : '', artist: '', album: '', year: '' };
             document.querySelector('#songTitle b').textContent = info.title;
             document.getElementById('artist').textContent = info.artist;
             document.getElementById('albumname').textContent = info.album;
@@ -1343,7 +1350,7 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
             document.getElementById('artist').style.display = 'block';
             document.getElementById('album').style.display = 'block';
             document.getElementById('year').style.display = info.year ? 'inline-block' : 'none';
-            document.title = (info.artist || showname) + ' - ' + info.title;
+            document.title = (info.artist || showname) + (info.title ? ' - ' + info.title : '');
 
             var rows = document.querySelectorAll('#showsongs .showsong');
             for (var i = 0; i < rows.length; i++) {
@@ -1353,7 +1360,7 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
             // information shown on the lock screen of phones
             if ('mediaSession' in navigator && window.MediaMetadata) {
                 navigator.mediaSession.metadata = new MediaMetadata({
-                    title: info.title,
+                    title: info.title || show.title,
                     artist: info.artist || showname,
                     album: info.album || showname,
                     artwork: show.cover ? [{ src: new URL(show.cover, document.baseURI).href, type: 'image/jpeg' }] : []
@@ -1368,20 +1375,23 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
             container.querySelector('summary').textContent = show.number + ' - ' + show.title + ' (' + show.songs.length + ')';
             items = getItems(duration);
             items.forEach(function(item) {
-                var row = document.createElement('button');
-                row.type = 'button';
-                row.className = 'showsong' + (item.hosting ? ' hosting' : '');
-                [['time', formatTime(item.start)], ['name', item.title], ['by', item.artist]].forEach(function(part) {
+                var timed = item.start !== null;
+                var row = document.createElement(timed ? 'button' : 'div');
+                row.className = 'showsong' + (item.hosting ? ' hosting' : '') + (timed ? '' : ' untimed');
+                [['time', timed ? formatTime(item.start) : ''], ['name', item.title], ['by', item.artist]].forEach(function(part) {
                     var span = document.createElement('span');
                     span.className = part[0];
                     span.textContent = part[1];
                     row.appendChild(span);
                 });
-                row.addEventListener('click', function() {
-                    playFrom(item.start);
-                    // giving the keyboard back to the page
-                    row.blur();
-                });
+                if (timed) {
+                    row.type = 'button';
+                    row.addEventListener('click', function() {
+                        playFrom(item.start);
+                        // giving the keyboard back to the page
+                        row.blur();
+                    });
+                }
                 container.appendChild(row);
             });
             container.style.display = 'block';
@@ -1856,6 +1866,10 @@ function loadPage( $song = '', $error = '', $songinfo = array(), $folder = null 
 
                 #showsongs .showsong:hover {
                         background-color: {$menushadow}; }
+
+                #showsongs .untimed, #showsongs .untimed:hover {
+                        cursor: default;
+                        background-color: transparent; }
 
                 #showsongs .hosting {
                         color: #777;
