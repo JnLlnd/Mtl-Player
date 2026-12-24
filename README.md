@@ -21,7 +21,7 @@ The main changes are:
 * **Languages**: the texts of the interface are read from the files of the `lang` directory. Visitors choose the language in a list at the bottom of the page.
 * **Play counter**: a play is counted when a visitor has listened to 5 minutes of a show, once per visit. The counts are shown on a statistics page, protected by the password.
 * **Link to a directory**: `?folder=` opens the page in a directory.
-* **Passwords**: stored as hashes in a separate file, and also required to play a direct link to a song (`?play=`). The audio files themselves are not protected: anyone who knows the address of a file can download it.
+* **Passwords**: stored as hashes in a separate file, and also required to play a direct link to a song (`?play=`). Once entered, the password is remembered for one year on the device, in a cookie that holds a token derived from the hash, not the password itself; changing the password in `auth-config.php` cancels these cookies. The audio files themselves are not protected: anyone who knows the address of a file can download it.
 * **File names**: names stored on the server in Windows-1252/Latin-1 are supported.
 * **Hidden directories**: directories starting with an underscore are not listed.
 * **Missing files** are skipped when going to the next or previous file.
